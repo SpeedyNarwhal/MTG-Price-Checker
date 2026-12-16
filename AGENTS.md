@@ -92,6 +92,7 @@ src/mtg_price_checker/
 │   ├── hobbiesville.py
 │   ├── facetoface.py
 │   ├── wizardtower.py
+│   ├── imaginaire.py
 │   ├── shopify_common.py
 │   └── fake.py
 ├── services/
@@ -99,7 +100,9 @@ src/mtg_price_checker/
 │   └── store_registry.py
 ├── infra/
 │   ├── http_client.py
-│   └── browser_http_client.py
+│   ├── browser_http_client.py
+│   ├── chrome_launcher.py
+│   └── imaginaire_http_client.py
 ├── input/
 │   └── decklist_parser.py
 ├── output/
@@ -163,7 +166,7 @@ Store wiring via `build_stores()`:
 
 - each real store adapter gets its **own** `HttpClient` or `BrowserHttpClient` instance (separate session and rate-limit clock)
 - all clients share the same disk cache directory (`.cache/http`, keyed by URL hash)
-- `--use-browser` applies to Danireon, Silver Goblin, and Hobbiesville; Imaginaire always uses browser/TLS transport; Face to Face and Wizard Tower always use plain `HttpClient`
+- `--use-browser` applies to Danireon, Silver Goblin, and Hobbiesville; Imaginaire always uses `ImaginaireHttpClient` (hidden system Chrome over CDP); Face to Face and Wizard Tower always use plain `HttpClient`
 - per-store default max products: Danireon 12, Silver Goblin 12, Hobbiesville 12, Face to Face 5, Wizard Tower 100 (lookup returns all products per card)
 
 Supported store IDs and aliases:
@@ -472,119 +475,45 @@ This fallback exists in `facetoface.py` but should not be the normal code path.
 
 # Imaginaire
 
-Imaginaire supports an **HTML batch deck builder** endpoint.
+Imaginaire's only batch source is its **deck builder** (`/fr/magic/constructeur-de-deck.html`). The whole site sits behind a Cloudflare JavaScript challenge, so every request goes through a real Chrome that the app keeps **off-screen**.
 
-## Primary Path — Deck Builder Batch POST
+## Why a hidden browser (and not plain HTTP)
 
-### Endpoint
+- Plain `requests` gets `403` with `cf-mitigated: challenge` on every path (search, deck builder, AJAX). A TLS fingerprint fix (`curl_cffi`) does not help: the challenge needs JavaScript.
+- Exported `cf_clearance` cookies are bound to the browser that earned them; importing them into another client loops.
+- `POST /ajax/getDeckBuilder.asp` only **serializes** the list (`|qty=1|name=sol ring*...^condition=NM`). The page then form-POSTs that to `/fr/magic/recherche-avancee/resultatsDeckBuilder.html`, and that route returns a 404 page unless it is a real form navigation, so in-page `fetch()` cannot replace the submit.
 
-```text
-POST https://imaginaire.com/ajax/getDeckBuilder.asp
-```
+## Flow (`infra/imaginaire_http_client.py`)
 
-### Payload Notes
+1. `chrome_launcher.ensure_chrome_for_imaginaire()` attaches to Chrome at `--browser-cdp-url` (default `http://127.0.0.1:9222`) if something is listening there; otherwise it launches system Chrome **off-screen** on that port (`--window-position=-32000,-32000` plus anti-throttling flags so the challenge script keeps running) with profile `~/.mtg-chrome-profile`.
+2. Playwright attaches over CDP and opens the deck builder.
+3. **Cloudflare**: usually auto-passes in ~1–6 s while hidden. If the deck builder is not ready within 20 s, the window is moved on-screen (CDP `Browser.setWindowBounds`) so the user can solve the check, then moved back off-screen. An attached (user-owned) Chrome is never moved.
+4. **Submit from page JavaScript**: set the textarea (one lowercase name per line), set condition `NM`, call `#send2.click()`. No mouse, keyboard, or clipboard. Readiness waits for `window.__cfRLUnblockHandlers` because Cloudflare Rocket Loader swallows the click until its deferred scripts run; a click that does not navigate within 10 s is retried once.
+5. **Capture**: poll the results page until listings stream in and `div.magicdecklist` summaries fill (they appear all at once at the end), or the DOM is quiet for 8 s (the site silently drops unknown names). Return the joined `li.card-listing` HTML.
+6. A challenge on the results page triggers one re-clear and retry.
+7. `close()` disconnects, and closes Chrome only if the client launched it.
 
-- `Content-Type`: `application/x-www-form-urlencoded`
-- `deckItems`: pipe-separated names, lowercased, prefixed with `$` (example: `$sol ring | $arcane signet`) — **AJAX POST only**
-- **UI textarea** (CDP paste mode): one card per line, lowercase, no `$` (example: `sol ring` newline `arcane signet`)
-- Submit button: `#send2` / **Créer mon deck** (`type="button"`, calls `formatItems()`)
-- `condition`: `NM`
+Batching: `stores/imaginaire.py` preloads in chunks of **100** names (probed fine up to 120; ~30 s for 40 cards, ~40 s for 120).
 
-### Response Notes
+## Parsing (`stores/imaginaire.py`)
 
-- Response is `text/html`
-- Cheapest NM in-stock price per card is read from **`div.magicdecklist`** (deck builder summary row), not the first `div.price-listing` in the full printing list
+- Cheapest NM in-stock price per card is read from **`div.magicdecklist`** (deck builder summary row), not the first `div.price-listing`
 - Summary shape: `div.magicdecklist div.listinfo` contains two spans — line text (`1 x Set Name (NM)`) and price (`2.49$`)
 - When the summary condition is worse than `--min-condition` (e.g. `(SP)` with default NM), the parser falls back to scanning `div.price-listing` tables
 - Listing rows emit all in-stock conditions; shared selection keeps quotes at/above `min_condition` (Imaginaire `SP` maps to `LP`)
 
-Implementation: `stores/imaginaire.py` uses `BatchStoreAdapter` preload to make a single POST for the full card list and caches quotes for `search_card()`.
-
-### Cloudflare transport (required)
-
-Plain `requests` and exported `cf_clearance` cookies alone **do not work** — Cloudflare binds clearance to browser TLS fingerprint and JS challenge. Importing `cf_clearance` from Chrome into Playwright causes verification loops.
-
-**Recommended: CDP attach to your Chrome** (safest — reuses your real browser session):
-
-```powershell
-# Close all Chrome windows first, then start with remote debugging:
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" `
-  --remote-debugging-port=9222 `
-  --user-data-dir="$env:USERPROFILE\.mtg-chrome-profile"
-```
-
-1. Open `https://imaginaire.com/fr/magic/constructeur-de-deck.html` and solve Cloudflare
-2. Run:
-
-```powershell
-python scripts/probe_imaginaire.py --browser-cdp-url http://127.0.0.1:9222 --browser-only
-mtg-prices imaginaire-test.txt --stores imaginaire --browser-cdp-url http://127.0.0.1:9222
-```
-
-Imaginaire always uses `ImaginaireHttpClient` → Playwright (`infra/imaginaire_http_client.py`). There is no `curl_cffi` / TLS-impersonation attempt (it consistently 403s).
-
-1. **CDP (recommended)** or headed Playwright: attach to Chrome / open a browser window
-2. **UI paste mode** (default for CDP and headed): pastes one card per line into the textarea, clicks **Créer mon deck** (`#send2`), captures results from the DOM
-3. **Headless**: Playwright with persistent profile (still browser-only; expect CF friction without CDP)
-4. Stale `cf_clearance` in Playwright profile is detected and cleared when the verify UI is still **visible** (CDP mode never clears cookies in your real Chrome session)
-
-**Install:**
+## Install and probe
 
 ```powershell
 pip install -e ".[browser]"
-python -m playwright install chromium
+python scripts/probe_imaginaire.py                      # hidden Chrome end-to-end
+python scripts/probe_imaginaire.py "Sol Ring" "Counterspell"
+python scripts/probe_imaginaire.py --browser-cdp-url http://127.0.0.1:9222   # attach to your own Chrome
 ```
 
-If `mtg-prices` is not found, use `python -m mtg_price_checker.cli` (Scripts folder may not be on PATH).
+Requires Google Chrome installed (Playwright's bundled Chromium is not used for Imaginaire). Reset a stuck profile by deleting `~/.mtg-chrome-profile`.
 
-**CDP workflow:**
-
-1. Start Chrome with remote debugging (see above)
-2. Open deck builder, solve Cloudflare
-3. Run probe or CLI — CDP does **not** auto-poll Cloudflare (avoids false-positive loops on hidden turnstile widgets)
-4. Either the script auto-proceeds when `#send2` and the deck input are visible, or it asks you to press **Enter in the terminal** (not in Chrome)
-5. Watch for step logs: `CDP attached to:`, `Skipping Cloudflare wait...`, `Pasting deck list...`, `Clicking #send2...`, `Captured deck builder response from DOM`
-6. CDP reads results from the page DOM (`li.card-listing`) after submit — Chrome often evicts XHR response bodies over CDP before Playwright can fetch them; the script waits until all pasted cards appear with populated `div.magicdecklist` summaries before extracting
-
-**Headed fallback (no CDP):**
-
-```powershell
-python scripts/probe_imaginaire.py --browser-headed --browser-only --browser-manual-cf
-```
-
-Press Enter only when the deck builder page is truly visible.
-
-**Reset stuck profile:**
-
-```powershell
-Remove-Item -Recurse -Force .cache\browser\imaginaire
-```
-
-Do **not** pass `--cookies-file` for Playwright/CDP (use profile or CDP session instead). `cf_clearance` and `__cf_bm` are skipped when loading cookie files into Playwright.
-
-**CLI flags:**
-
-- `--browser-cdp-url` — connect to existing Chrome (recommended)
-- `--browser-ui-post` — force UI paste+click path (on by default for CDP / headed)
-- `--no-browser-ui-post` — force legacy in-page `fetch()` POST (debug only)
-- `--browser-headed` — visible Playwright window
-- `--browser-manual-cf` — press Enter when deck builder is ready
-- `--browser-only` — deprecated no-op (Imaginaire is always Playwright); with headed, enables UI paste
-- `--browser-profile-dir` — persistent profile path (default: `.cache/browser/imaginaire`)
-
-**Discover UI selectors** (after solving CF in CDP Chrome):
-
-```powershell
-python scripts/discover_imaginaire_ui.py --browser-cdp-url http://127.0.0.1:9222
-```
-
-**Probe script:**
-
-```powershell
-python scripts/probe_imaginaire.py --browser-cdp-url http://127.0.0.1:9222 --browser-only
-python scripts/probe_imaginaire.py --browser-headed --browser-manual-cf --browser-only
-python scripts/probe_imaginaire.py
-```
+**CLI flags:** `--browser-cdp-url` (attach target / launch port), `--browser-profile-dir` (Chrome user-data dir).
 
 ---
 
@@ -720,14 +649,10 @@ Entry point: `mtg-prices` (or `python -m mtg_price_checker.cli`).
 | `--cache-ttl-hours` | 24 | Cache TTL |
 | `--no-cache` | off | Disable cache reads/writes |
 | `--cookies-file` | off | Netscape cookie export |
-| `--use-browser` | off | Playwright for Danireon + Silver Goblin |
-| `--browser-headed` | off | Visible Playwright window (Imaginaire CF verify, optional for others) |
-| `--browser-only` | off | Deprecated for Imaginaire (always Playwright); headed+this enables UI paste |
-| `--browser-manual-cf` | off | Press Enter when deck builder is ready (headed) |
-| `--browser-cdp-url` | off | Connect to Chrome via CDP (e.g. http://127.0.0.1:9222) |
-| `--browser-ui-post` | auto | Imaginaire: paste deck list + click submit (on for CDP/headed) |
-| `--no-browser-ui-post` | off | Imaginaire: force legacy in-page fetch POST |
-| `--browser-profile-dir` | `.cache/browser/imaginaire` | Imaginaire persistent browser profile |
+| `--use-browser` | off | Playwright for Danireon, Silver Goblin, Hobbiesville |
+| `--browser-headed` | off | With `--use-browser`: visible Playwright window |
+| `--browser-cdp-url` | `http://127.0.0.1:9222` | Imaginaire: attach to Chrome here, else launch hidden Chrome on this port |
+| `--browser-profile-dir` | `~/.mtg-chrome-profile` | Imaginaire Chrome user-data directory |
 | `--bulk` | off | Fast mode preset (see below) |
 | `--parallel-stores` | off | Parallel per-card store queries; auto-on with `--bulk` |
 | `--no-parallel-stores` | off | Force sequential even with `--bulk` |
@@ -842,10 +767,10 @@ Potential future milestones:
 
 # Known Current Situation
 
-Milestones 1–4 are on `main`; milestone 5 (Imaginaire) lives on `milestone-5-imaginaire`:
+All milestones (including Imaginaire) are on `main`:
 
 - Danireon, Silver Goblin, Hobbiesville, Face to Face, Wizard Tower adapters
-- Imaginaire batch deck-builder adapter (Playwright / CDP; no curl_cffi)
+- Imaginaire batch deck-builder adapter (hidden system Chrome over CDP)
 - reliability infrastructure (headers, cache, circuit breaker, cookies, Playwright fallback)
 - bulk mode with parallel store queries and per-store HttpClient instances
 
@@ -856,7 +781,7 @@ Live store strategies:
 - **Danireon**: JSON suggest search + product `.js` parsing
 - **Silver Goblin**: JSON suggest search + product `.js` parsing
 - **Hobbiesville**: JSON suggest search + product `.js` parsing (NM/LP/MP variant options)
-- **Imaginaire**: batch HTML deck builder via Playwright CDP/UI paste; NM summary from `div.listinfo`, else price-listing tables
+- **Imaginaire**: deck builder driven in an off-screen Chrome (JS submit, DOM capture, chunks of 100); NM summary from `div.listinfo`, else price-listing tables
 
 Reliability features in place:
 
@@ -864,7 +789,7 @@ Reliability features in place:
 - request throttling and 24h cache TTL
 - 429 retry within requests; circuit breaker on persistent 403/429
 - optional cookies file and Playwright fallback for Shopify stores
-- Imaginaire Cloudflare via CDP attach to real Chrome (recommended)
+- Imaginaire Cloudflare auto-passes in hidden Chrome; window shown only for a human check
 
 ---
 
@@ -926,18 +851,11 @@ Set-Content -Path imaginaire-test.txt -Value @(
 
 mtg-prices imaginaire-test.txt `
   --stores imaginaire `
-  --request-delay-seconds 8 `
-  --max-products-per-card 8 `
   --output output/imaginaire-prices.csv `
   --audit output/imaginaire-audit.csv
 ```
 
-If headless Cloudflare verification fails, use CDP mode or headed manual mode:
-
-```powershell
-python scripts/probe_imaginaire.py --browser-cdp-url http://127.0.0.1:9222 --browser-only
-python scripts/probe_imaginaire.py --browser-headed --browser-manual-cf --browser-only
-```
+No window should appear. If Cloudflare wants a human check, Chrome pops up on its own; solve it and the run continues.
 
 ## Multi-store (accurate)
 

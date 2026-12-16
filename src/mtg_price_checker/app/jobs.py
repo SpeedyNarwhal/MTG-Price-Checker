@@ -8,17 +8,12 @@ from enum import StrEnum
 from queue import Empty, Queue
 from typing import Any
 
-from mtg_price_checker.app.imaginaire_chrome import (
-    ChromeSession,
-    close_managed_chrome,
-    default_cdp_url,
-    ensure_chrome_for_imaginaire,
-)
 from mtg_price_checker.app.notifications import notify_job_finished
 from mtg_price_checker.app.serialize import serialize_job_results, serialize_progress_event
 from mtg_price_checker.domain.conditions import parse_min_condition_arg
 from mtg_price_checker.domain.progress import ProgressEvent
 from mtg_price_checker.domain.requested_card import RequestedCard
+from mtg_price_checker.infra.chrome_launcher import default_cdp_url
 from mtg_price_checker.input.decklist_parser import parse_decklist_text
 from mtg_price_checker.services.price_checker import check_prices
 from mtg_price_checker.services.store_registry import (
@@ -155,7 +150,6 @@ class JobManager:
             return
 
         stores = []
-        chrome_session: ChromeSession | None = None
         try:
             job.status = JobStatus.RUNNING
             job.message = "Building store clients…"
@@ -180,38 +174,11 @@ class JobManager:
             job.total_cards = len(requested_cards)
 
             needs_imaginaire = any(store.strip().lower() in _IMAGINAIRE_IDS for store in job.stores)
-            if needs_imaginaire:
-                job.message = "Launching Chrome for Imaginaire…"
-                self._emit(
-                    job,
-                    {
-                        "type": "status",
-                        "status": job.status.value,
-                        "message": job.message,
-                    },
-                )
-                chrome_session = ensure_chrome_for_imaginaire(cdp_url=job.browser_cdp_url)
-                job.browser_cdp_url = chrome_session.cdp_url
-                if chrome_session.launched_by_app:
-                    job.message = (
-                        "Chrome ready — solve Cloudflare in the Chrome window if prompted…"
-                    )
-                else:
-                    job.message = "Using existing Chrome CDP session…"
-                self._emit(
-                    job,
-                    {
-                        "type": "status",
-                        "status": job.status.value,
-                        "message": job.message,
-                    },
-                )
 
             options = StoreBuildOptions(
                 request_delay_seconds=2.0,
                 max_products_per_card=8,
                 browser_cdp_url=job.browser_cdp_url,
-                browser_headless=job.browser_cdp_url is None,
             )
             stores = build_stores(job.stores, options=options)
 
@@ -292,8 +259,6 @@ class JobManager:
             )
         finally:
             close_store_http_clients(stores)
-            if chrome_session is not None and chrome_session.launched_by_app:
-                close_managed_chrome()
             with self._lock:
                 if self._active_job_id == job_id:
                     self._active_job_id = None
@@ -311,7 +276,7 @@ class JobManager:
         if not callable(ensure):
             return
 
-        job.message = "Solve Cloudflare in Chrome if prompted; waiting for Imaginaire…"
+        job.message = "Connecting to Imaginaire in a hidden Chrome window…"
         self._emit(
             job,
             {

@@ -10,7 +10,7 @@ python -m pip install -e ".[desktop,browser,dev]"
 python -m playwright install chromium
 ```
 
-Imaginaire’s happy path attaches to **system Chrome via CDP**, so Playwright Chromium is mainly a fallback for other browser modes.
+Imaginaire drives your installed **Google Chrome** (hidden) over CDP; Playwright's bundled Chromium is only used by `--use-browser` for the Shopify stores.
 
 ## One-file executable
 
@@ -68,11 +68,11 @@ npm run dev
 ## Imaginaire
 
 1. Enable **Imaginaire** and start a run.
-2. The app launches Chrome automatically (port `9222`, profile `~\.mtg-chrome-profile`) if CDP is not already up.
-3. Solve Cloudflare in that Chrome window if prompted.
-4. When the run finishes (or errors/cancels), Chrome launched by the app is closed automatically.
+2. The app starts your installed Chrome **off-screen** (port `9222`, profile `~\.mtg-chrome-profile`). You only see a taskbar icon.
+3. Cloudflare normally clears on its own. If it asks for a human check, the Chrome window moves on-screen; solve it and the window hides again.
+4. When the run finishes (or errors/cancels), the hidden Chrome is closed automatically.
 
-If Chrome is already running with remote debugging, the app reuses it and does **not** close it.
+If Chrome is already running with remote debugging on that port, the app reuses it, never moves its window, and does **not** close it.
 
 ## Notes
 

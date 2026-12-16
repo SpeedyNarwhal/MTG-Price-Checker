@@ -109,8 +109,7 @@ def main() -> None:
         "--use-browser",
         action="store_true",
         help=(
-            "Use Playwright for Danireon and Silver Goblin requests. "
-            "Imaginaire always uses browser/TLS transport. "
+            "Use Playwright for Danireon, Silver Goblin and Hobbiesville requests. "
             "Install with: pip install mtg-price-checker[browser]"
         ),
     )
@@ -118,19 +117,7 @@ def main() -> None:
     parser.add_argument(
         "--browser-headed",
         action="store_true",
-        help=(
-            "Run Playwright in headed mode (visible browser window). "
-            "Use when Cloudflare verification requires manual interaction."
-        ),
-    )
-
-    parser.add_argument(
-        "--browser-only",
-        action="store_true",
-        help=(
-            "Deprecated no-op for Imaginaire (Playwright is always used). "
-            "Kept for compatibility; with --browser-headed also enables UI paste mode."
-        ),
+        help="With --use-browser: show the Playwright window instead of running headless.",
     )
 
     parser.add_argument(
@@ -138,17 +125,8 @@ def main() -> None:
         type=Path,
         default=None,
         help=(
-            "Persistent browser profile directory for Imaginaire Cloudflare sessions. "
-            "Default: .cache/browser/imaginaire"
-        ),
-    )
-
-    parser.add_argument(
-        "--browser-manual-cf",
-        action="store_true",
-        help=(
-            "Headed mode: press Enter when the deck builder page is ready instead of "
-            "auto-detecting Cloudflare clearance."
+            "Chrome user-data directory for Imaginaire (keeps Cloudflare clearance "
+            "between runs). Default: ~/.mtg-chrome-profile"
         ),
     )
 
@@ -156,24 +134,9 @@ def main() -> None:
         "--browser-cdp-url",
         default=None,
         help=(
-            "Connect to an existing Chrome via CDP (e.g. http://127.0.0.1:9222). "
-            "Solve Cloudflare in that browser first."
+            "Imaginaire: Chrome DevTools URL to attach to (default http://127.0.0.1:9222). "
+            "If nothing is listening there, a hidden Chrome is started on that port."
         ),
-    )
-
-    parser.add_argument(
-        "--browser-ui-post",
-        action="store_true",
-        help=(
-            "Imaginaire: paste deck list into the UI and click submit "
-            "(default on for CDP and headed browser-only)."
-        ),
-    )
-
-    parser.add_argument(
-        "--no-browser-ui-post",
-        action="store_true",
-        help="Imaginaire: force legacy in-page fetch POST instead of UI automation.",
     )
 
     parser.add_argument(
@@ -277,12 +240,6 @@ def build_cli_run_options(
 
     show_progress = card_count > 20
 
-    browser_ui_post: bool | None = None
-    if getattr(args, "no_browser_ui_post", False):
-        browser_ui_post = False
-    elif getattr(args, "browser_ui_post", False):
-        browser_ui_post = True
-
     store_options = StoreBuildOptions(
         max_products_per_card=max_products_per_card,
         request_delay_seconds=request_delay_seconds,
@@ -291,10 +248,7 @@ def build_cli_run_options(
         cookies_file=args.cookies_file,
         use_browser=args.use_browser,
         browser_headless=not args.browser_headed,
-        browser_only=args.browser_only,
-        browser_manual_cf=args.browser_manual_cf,
         browser_cdp_url=args.browser_cdp_url,
-        browser_ui_post=browser_ui_post,
         browser_profile_dir=args.browser_profile_dir,
     )
 

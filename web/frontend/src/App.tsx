@@ -299,12 +299,13 @@ export default function App() {
             <div className="helper">
               <h3>Imaginaire</h3>
               <p className="muted" style={{ margin: 0 }}>
-                Chrome opens automatically when you start, then closes when the run finishes. If
-                Cloudflare appears, solve it in that Chrome window.
+                Imaginaire runs in a hidden Chrome window that closes when the run finishes. If
+                Cloudflare asks for a human check, the window appears so you can solve it, then
+                hides again.
               </p>
               <div className="row" style={{ marginTop: "0.75rem" }}>
                 <span className={`status-pill ${cdpReachable ? "status-ok" : "status-bad"}`}>
-                  {cdpReachable ? "Chrome already ready" : "Will launch Chrome"}
+                  {cdpReachable ? "Using your open Chrome" : "Will start hidden Chrome"}
                 </span>
               </div>
             </div>

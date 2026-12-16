@@ -35,13 +35,6 @@ class HttpClientConfig:
     cache_ttl_seconds: int = _SECONDS_IN_ONE_DAY
     cookies_file: Path | None = None
     browser_headless: bool = True
-    browser_only: bool = False
-    browser_manual_cf: bool = False
-    browser_cdp_url: str | None = None
-    browser_ui_post: bool | None = None
-    browser_human_delays: bool = True
-    browser_profile_dir: Path | None = None
-    cloudflare_warmup_url: str | None = None
     warmup_hosts: bool = True
     warmup_host_urls: tuple[str, ...] = field(
         default_factory=lambda: (
@@ -50,7 +43,6 @@ class HttpClientConfig:
             "https://www.hobbiesville.com/",
             "https://facetofacegames.com/",
             "https://store.wizardtower.com/",
-            "https://imaginaire.com/",
         )
     )
 

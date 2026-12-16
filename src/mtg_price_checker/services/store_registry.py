@@ -14,9 +14,6 @@ from mtg_price_checker.stores.imaginaire import ImaginaireStoreAdapter
 from mtg_price_checker.stores.silvergoblin import SilverGoblinStoreAdapter
 from mtg_price_checker.stores.wizardtower import WizardTowerStoreAdapter
 
-_IMAGINAIRE_WARMUP_URL = "https://imaginaire.com/fr/magic/constructeur-de-deck.html"
-_DEFAULT_IMAGINAIRE_PROFILE_DIR = Path(".cache/browser/imaginaire")
-
 
 @dataclass(frozen=True)
 class StoreBuildOptions:
@@ -27,11 +24,7 @@ class StoreBuildOptions:
     cookies_file: Path | None = None
     use_browser: bool = False
     browser_headless: bool = True
-    browser_only: bool = False
-    browser_manual_cf: bool = False
     browser_cdp_url: str | None = None
-    browser_ui_post: bool | None = None
-    browser_human_delays: bool = True
     browser_profile_dir: Path | None = None
 
 
@@ -86,7 +79,10 @@ def build_stores(
         elif normalized_store_id in {"imaginaire", "imaginaire-en", "imaginaire-fr"}:
             stores.append(
                 ImaginaireStoreAdapter(
-                    http_client=_build_imaginaire_http_client(options),
+                    http_client=ImaginaireHttpClient(
+                        options.browser_cdp_url,
+                        profile_dir=options.browser_profile_dir,
+                    ),
                     max_products_to_check=options.max_products_per_card or 10,
                 )
             )
@@ -104,43 +100,15 @@ def close_store_http_clients(stores: list[StoreAdapter]) -> None:
 
 
 def _build_http_client(options: StoreBuildOptions, *, use_browser: bool) -> Any:
-    http_config = _build_http_config(options)
-
-    if use_browser:
-        return BrowserHttpClient(http_config)
-
-    return HttpClient(http_config)
-
-
-def _build_imaginaire_http_client(options: StoreBuildOptions) -> ImaginaireHttpClient:
-    profile_dir = None
-    if options.browser_cdp_url is None:
-        profile_dir = options.browser_profile_dir or _DEFAULT_IMAGINAIRE_PROFILE_DIR
-    http_config = _build_http_config(
-        options,
-        cloudflare_warmup_url=_IMAGINAIRE_WARMUP_URL,
-        browser_profile_dir=profile_dir,
-    )
-    return ImaginaireHttpClient(http_config)
-
-
-def _build_http_config(
-    options: StoreBuildOptions,
-    *,
-    cloudflare_warmup_url: str | None = None,
-    browser_profile_dir: Path | None = None,
-) -> HttpClientConfig:
-    return HttpClientConfig(
+    http_config = HttpClientConfig(
         min_seconds_between_requests=options.request_delay_seconds,
         cache_ttl_seconds=options.cache_ttl_seconds,
         use_cache=options.use_cache,
         cookies_file=options.cookies_file,
         browser_headless=options.browser_headless,
-        browser_only=options.browser_only,
-        browser_manual_cf=options.browser_manual_cf,
-        browser_cdp_url=options.browser_cdp_url,
-        browser_ui_post=options.browser_ui_post,
-        browser_human_delays=options.browser_human_delays,
-        browser_profile_dir=browser_profile_dir,
-        cloudflare_warmup_url=cloudflare_warmup_url,
     )
+
+    if use_browser:
+        return BrowserHttpClient(http_config)
+
+    return HttpClient(http_config)

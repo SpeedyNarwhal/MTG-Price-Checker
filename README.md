@@ -12,7 +12,7 @@ Compare Magic: The Gathering singles prices across Canadian stores, then build a
 2. Download **`MTG-Price-Checker.exe`**
 3. Double-click to run (no install)
 
-Requires [Google Chrome](https://www.google.com/chrome/) if you enable Imaginaire (the app launches/closes Chrome for you).
+Requires [Google Chrome](https://www.google.com/chrome/) if you enable Imaginaire (the app runs it off-screen and closes it when done; it only appears if Cloudflare asks for a human check).
 
 > Windows may warn that the app is unsigned. Choose **More info** → **Run anyway** if you trust this build.
 

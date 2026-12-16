@@ -15,7 +15,7 @@ hiddenimports = [
     "mtg_price_checker.app",
     "mtg_price_checker.app.api",
     "mtg_price_checker.app.jobs",
-    "mtg_price_checker.app.imaginaire_chrome",
+    "mtg_price_checker.infra.chrome_launcher",
     "mtg_price_checker.app.excel_export",
     "mtg_price_checker.desktop",
     "mtg_price_checker.desktop.bridge",

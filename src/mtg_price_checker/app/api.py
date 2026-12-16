@@ -10,12 +10,12 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from mtg_price_checker.app.excel_export import ExcelExportError, build_job_excel_bytes
-from mtg_price_checker.app.imaginaire_chrome import (
+from mtg_price_checker.app.jobs import JobStatus, job_manager
+from mtg_price_checker.infra.chrome_launcher import (
     cdp_status,
     default_cdp_url,
     launch_chrome_for_imaginaire,
 )
-from mtg_price_checker.app.jobs import JobStatus, job_manager
 from mtg_price_checker.paths import frontend_dist_dir
 
 _STATIC_DIR = frontend_dist_dir()
@@ -75,6 +75,7 @@ def create_app() -> FastAPI:
             return launch_chrome_for_imaginaire(
                 cdp_port=request.cdp_port,
                 open_deck_builder=request.open_deck_builder,
+                hidden=False,
             )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

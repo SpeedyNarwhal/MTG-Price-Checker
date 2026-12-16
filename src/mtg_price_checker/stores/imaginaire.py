@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from decimal import Decimal
-from typing import Iterable
+from typing import Protocol
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
@@ -12,15 +12,14 @@ from mtg_price_checker.domain.conditions import (
     condition_meets_minimum,
     parse_condition_label,
 )
-from mtg_price_checker.domain.enums import CardCondition, Finish
+from mtg_price_checker.domain.enums import Finish
 from mtg_price_checker.domain.requested_card import RequestedCard
 from mtg_price_checker.domain.store_quote import StoreQuote
-from mtg_price_checker.infra.http_client import HttpClient
 from mtg_price_checker.stores.base import BatchStoreAdapter, StoreAdapter
 
 _BASE_URL = "https://imaginaire.com"
-_DECK_BUILDER_AJAX_URL = f"{_BASE_URL}/ajax/getDeckBuilder.asp"
-_DEFAULT_REFERER = f"{_BASE_URL}/fr/magic/constructeur-de-deck.html"
+# Probed up to 120 names in one search (~40s); stay below that for headroom.
+_MAX_NAMES_PER_SEARCH = 100
 
 _PRICE_PATTERN = re.compile(r"(?P<price>\d+(?:\.\d{1,2})?)")
 _LISTINFO_LINE_PATTERN = re.compile(
@@ -31,13 +30,17 @@ _RARITY_LABELS = frozenset({"uncommon", "common", "rare", "mythic"})
 _ROW_CONDITIONS = frozenset({"NM", "SP", "MP", "HP", "DM"})
 
 
+class DeckBuilderClient(Protocol):
+    def fetch_deck_builder_html(self, card_names: list[str]) -> str: ...
+
+
 class ImaginaireStoreAdapter(StoreAdapter, BatchStoreAdapter):
     def __init__(
         self,
-        http_client: HttpClient | None = None,
+        http_client: DeckBuilderClient,
         max_products_to_check: int = 10,
     ) -> None:
-        self._http_client = http_client or HttpClient()
+        self._http_client = http_client
         self._max_products_to_check = max_products_to_check
 
         self._quotes_by_card_name: dict[str, list[StoreQuote]] = {}
@@ -65,31 +68,28 @@ class ImaginaireStoreAdapter(StoreAdapter, BatchStoreAdapter):
         if not unique_cards_by_key:
             return
 
-        form = {
-            "deckItems": _format_deck_items(
-                [c.normalized_name for c in unique_cards_by_key.values()]
-            ),
-            "foil": "",
-            "condition": "NM",
-            "sitelist": "",
-        }
+        ordered_cards = list(unique_cards_by_key.values())
 
-        html = self._http_client.post_form(_DECK_BUILDER_AJAX_URL, form, referer=_DEFAULT_REFERER)
-
-        parsed = parse_imaginaire_deck_builder_html(
-            html=html,
-            requested_cards=list(unique_cards_by_key.values()),
-            max_products_to_check=self._max_products_to_check,
-        )
-
-        for normalized_key in unique_cards_by_key:
-            self._quotes_by_card_name[normalized_key] = parsed.quotes_by_card_key.get(
-                normalized_key, []
+        for start in range(0, len(ordered_cards), _MAX_NAMES_PER_SEARCH):
+            chunk = ordered_cards[start : start + _MAX_NAMES_PER_SEARCH]
+            html = self._http_client.fetch_deck_builder_html(
+                [card.normalized_name for card in chunk]
             )
-            self._listings_checked_by_card_name[normalized_key] = (
-                parsed.listings_checked_by_card_key.get(normalized_key, 0)
+            parsed = parse_imaginaire_deck_builder_html(
+                html=html,
+                requested_cards=chunk,
+                max_products_to_check=self._max_products_to_check,
             )
-            self._preloaded_card_names.add(normalized_key)
+
+            for card in chunk:
+                normalized_key = _card_cache_key(card)
+                self._quotes_by_card_name[normalized_key] = parsed.quotes_by_card_key.get(
+                    normalized_key, []
+                )
+                self._listings_checked_by_card_name[normalized_key] = (
+                    parsed.listings_checked_by_card_key.get(normalized_key, 0)
+                )
+                self._preloaded_card_names.add(normalized_key)
 
     def search_card(self, requested_card: RequestedCard) -> list[StoreQuote]:
         normalized_key = _card_cache_key(requested_card)
@@ -177,64 +177,6 @@ def parse_imaginaire_deck_builder_html(
         quotes_by_card_key=quotes_by_key,
         listings_checked_by_card_key=listings_checked_by_key,
     )
-
-
-def count_ready_magicdecklist_summaries(html: str) -> tuple[int, int]:
-    soup = BeautifulSoup(html, "html.parser")
-    listings = soup.select("li.card-listing")
-    ready = sum(1 for listing in listings if _magicdecklist_summary_ready(listing))
-    return len(listings), ready
-
-
-def magicdecklist_has_nm_in_stock(card_listing) -> bool:
-    summary_block = card_listing.select_one("div.magicdecklist")
-    if summary_block is None:
-        return False
-    parsed = _parse_listinfo(summary_block)
-    if parsed is None:
-        return False
-    quantity, _set_name, condition_label, price = parsed
-    condition = parse_condition_label(condition_label)
-    return condition == CardCondition.NEAR_MINT and quantity > 0 and price is not None
-
-
-def _format_deck_items(card_names: Iterable[str]) -> str:
-    return format_deck_items_for_api(card_names)
-
-
-def format_deck_items_for_api(card_names: Iterable[str]) -> str:
-    parts = []
-    for name in card_names:
-        cleaned = name.strip()
-        if not cleaned:
-            continue
-        parts.append(f"${cleaned.lower()}")
-    return " | ".join(parts)
-
-
-def format_deck_items_for_ui(card_names: Iterable[str]) -> str:
-    lines = []
-    for name in card_names:
-        cleaned = name.strip().lower()
-        if cleaned:
-            lines.append(cleaned)
-    return "\n".join(lines)
-
-
-def deck_items_api_to_ui(deck_items_api: str) -> str:
-    names: list[str] = []
-    for part in deck_items_api.split("|"):
-        cleaned = part.strip().lstrip("$").strip().lower()
-        if cleaned:
-            names.append(cleaned)
-    return "\n".join(names)
-
-
-def _magicdecklist_summary_ready(card_listing) -> bool:
-    summary_block = card_listing.select_one("div.magicdecklist")
-    if summary_block is None:
-        return False
-    return _parse_listinfo(summary_block) is not None
 
 
 def _parse_listinfo(summary_block) -> tuple[int, str, str, Decimal] | None:

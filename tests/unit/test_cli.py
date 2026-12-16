@@ -16,11 +16,7 @@ def _args(**overrides: object) -> argparse.Namespace:
         "cookies_file": None,
         "use_browser": False,
         "browser_headed": False,
-        "browser_only": False,
-        "browser_manual_cf": False,
         "browser_cdp_url": None,
-        "browser_ui_post": False,
-        "no_browser_ui_post": False,
         "browser_profile_dir": None,
     }
     defaults.update(overrides)

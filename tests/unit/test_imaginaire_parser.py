@@ -3,9 +3,7 @@ from decimal import Decimal
 from mtg_price_checker.domain.enums import CardCondition
 from mtg_price_checker.domain.requested_card import RequestedCard
 from mtg_price_checker.stores.imaginaire import (
-    deck_items_api_to_ui,
-    format_deck_items_for_api,
-    format_deck_items_for_ui,
+    ImaginaireStoreAdapter,
     parse_imaginaire_deck_builder_html,
 )
 
@@ -432,48 +430,39 @@ def test_parse_imaginaire_falls_back_to_price_listings_without_magicdecklist() -
     assert min(quote.price_cad for quote in quotes) == Decimal("2.99")
 
 
-def test_count_ready_magicdecklist_summaries() -> None:
-    from mtg_price_checker.stores.imaginaire import count_ready_magicdecklist_summaries
+class _FakeDeckBuilderClient:
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
 
-    html = """
-    <ul>
-      <li class="card-listing">
-        <div class="magicdecklist">
-          <div class="listinfo">
-            <span>1 x Neon Dynasty Commander (NM)</span>
-            <span>0.99$</span>
-          </div>
-        </div>
-      </li>
-      <li class="card-listing">
-        <div class="magicdecklist">
-          <div class="listinfo">
-            <span>1 x Eternal Masters (SP)</span>
-            <span>4.04$</span>
-          </div>
-        </div>
-      </li>
-      <li class="card-listing">
-        <div class="magicdecklist"></div>
-      </li>
-    </ul>
-    """
-    total, ready = count_ready_magicdecklist_summaries(html)
-    assert total == 3
-    assert ready == 2
+    def fetch_deck_builder_html(self, card_names: list[str]) -> str:
+        self.calls.append(card_names)
+        return "".join(
+            f"""
+            <li class="card-listing">
+              <div class="magic-card"><h3 class="magictitle">{name}</h3></div>
+              <div class="magicdecklist">
+                <div class="listinfo">
+                  <span>1 x Commander Masters (NM)</span><span>1.25$</span>
+                </div>
+              </div>
+            </li>
+            """
+            for name in card_names
+        )
 
 
-def test_format_deck_items_for_api() -> None:
-    assert format_deck_items_for_api(["Sol Ring", "Arcane Signet"]) == (
-        "$sol ring | $arcane signet"
-    )
+def test_preload_chunks_searches_at_100_names() -> None:
+    client = _FakeDeckBuilderClient()
+    adapter = ImaginaireStoreAdapter(http_client=client)
+    cards = [
+        RequestedCard(input_name=f"Card {index}", normalized_name=f"Card {index}")
+        for index in range(150)
+    ]
 
+    adapter.preload_cards(cards)
 
-def test_format_deck_items_for_ui() -> None:
-    assert format_deck_items_for_ui(["Sol Ring", "Arcane Signet"]) == ("sol ring\narcane signet")
-
-
-def test_deck_items_api_to_ui() -> None:
-    assert deck_items_api_to_ui("$sol ring | $arcane signet | $counterspell") == (
-        "sol ring\narcane signet\ncounterspell"
-    )
+    assert [len(call) for call in client.calls] == [100, 50]
+    quotes = adapter.search_card(cards[149])
+    assert len(quotes) == 1
+    assert quotes[0].price_cad == Decimal("1.25")
+    assert adapter.last_listings_checked == 1
