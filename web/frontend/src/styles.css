@@ -219,6 +219,36 @@ textarea.decklist {
   padding: 0.75rem 1rem;
 }
 
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+}
+
+.update-banner a {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.update-banner .btn {
+  padding: 0.4rem 0.9rem;
+}
+
+.app-version {
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--muted);
+  margin-left: 0.5rem;
+  letter-spacing: 0;
+}
+
 .totals {
   display: flex;
   flex-wrap: wrap;

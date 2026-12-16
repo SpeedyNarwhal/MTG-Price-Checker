@@ -9,8 +9,10 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from mtg_price_checker import __version__
 from mtg_price_checker.app.excel_export import ExcelExportError, build_job_excel_bytes
 from mtg_price_checker.app.jobs import JobStatus, job_manager
+from mtg_price_checker.app.update_check import get_update_info
 from mtg_price_checker.infra.chrome_launcher import (
     cdp_status,
     default_cdp_url,
@@ -38,7 +40,7 @@ class ExportExcelRequest(BaseModel):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="MTG Price Checker", version="0.2.2")
+    app = FastAPI(title="MTG Price Checker", version=__version__)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -49,6 +51,10 @@ def create_app() -> FastAPI:
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/update-check")
+    def update_check() -> dict[str, Any]:
+        return get_update_info()
 
     @app.get("/api/stores")
     def list_stores() -> dict[str, Any]:

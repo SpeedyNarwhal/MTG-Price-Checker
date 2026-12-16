@@ -5,9 +5,10 @@ import {
   downloadJobExcel,
   fetchCdpStatus,
   fetchStores,
+  fetchUpdateCheck,
   subscribeJobEvents,
 } from "./api";
-import type { JobResults, StoreInfo } from "./types";
+import type { JobResults, StoreInfo, UpdateInfo } from "./types";
 
 type Screen = "setup" | "running" | "results";
 
@@ -22,6 +23,16 @@ const DEFAULT_STORES = [
 ];
 
 const DONT_BUY = "__dont_buy__";
+
+const DISMISSED_UPDATE_KEY = "dismissedUpdate";
+
+function readDismissedUpdate(): string | null {
+  try {
+    return window.localStorage.getItem(DISMISSED_UPDATE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 function cheapestStoreId(row: JobResults["cards"][number]): string | null {
   let bestId: string | null = null;
@@ -56,6 +67,25 @@ export default function App() {
   const [picks, setPicks] = useState<Record<string, string>>({});
   const [copiedStore, setCopiedStore] = useState<string | null>(null);
   const [excelDownloading, setExcelDownloading] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [dismissedUpdate, setDismissedUpdate] = useState<string | null>(readDismissedUpdate);
+
+  const showUpdateBanner =
+    updateInfo?.update_available === true &&
+    updateInfo.latest_version !== null &&
+    updateInfo.latest_version !== dismissedUpdate;
+
+  function dismissUpdate() {
+    if (!updateInfo?.latest_version) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(DISMISSED_UPDATE_KEY, updateInfo.latest_version);
+    } catch {
+      // Storage can be unavailable; dismissing for this session is still fine.
+    }
+    setDismissedUpdate(updateInfo.latest_version);
+  }
 
   const imaginaireSelected = selectedStores.includes("imaginaire");
 
@@ -81,6 +111,9 @@ export default function App() {
         setCdpUrl(payload.default_cdp_url);
       })
       .catch((err: Error) => setError(err.message));
+    fetchUpdateCheck()
+      .then(setUpdateInfo)
+      .catch(() => setUpdateInfo(null));
   }, []);
 
   useEffect(() => {
@@ -252,8 +285,35 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {showUpdateBanner && updateInfo ? (
+        <div className="update-banner" role="status">
+          <span>
+            Version {updateInfo.latest_version} is available (you have{" "}
+            {updateInfo.current_version}).
+          </span>
+          <div className="row">
+            {updateInfo.download_url ? (
+              <a href={updateInfo.download_url} target="_blank" rel="noreferrer">
+                Download
+              </a>
+            ) : null}
+            {updateInfo.release_url ? (
+              <a href={updateInfo.release_url} target="_blank" rel="noreferrer">
+                Release notes
+              </a>
+            ) : null}
+            <button type="button" className="btn btn-secondary" onClick={dismissUpdate}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <header className="hero">
-        <h1>MTG Price Checker</h1>
+        <h1>
+          MTG Price Checker
+          {updateInfo ? <span className="app-version">v{updateInfo.current_version}</span> : null}
+        </h1>
         <p>
           Compare Canadian store prices, pick where to buy each card, and copy shopping lists
           per store.

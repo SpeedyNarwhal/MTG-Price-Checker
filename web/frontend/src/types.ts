@@ -1,3 +1,12 @@
+export type UpdateInfo = {
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string | null;
+  download_url: string | null;
+  release_name: string | null;
+};
+
 export type StoreInfo = {
   store_id: string;
   display_name: string;

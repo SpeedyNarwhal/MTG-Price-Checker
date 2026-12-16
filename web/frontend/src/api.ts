@@ -1,4 +1,12 @@
-import type { JobEvent, JobSummary, StoreInfo } from "./types";
+import type { JobEvent, JobSummary, StoreInfo, UpdateInfo } from "./types";
+
+export async function fetchUpdateCheck(): Promise<UpdateInfo> {
+  const response = await fetch("/api/update-check");
+  if (!response.ok) {
+    throw new Error("Failed to check for updates.");
+  }
+  return response.json();
+}
 
 export async function fetchStores(): Promise<{
   stores: StoreInfo[];

@@ -74,6 +74,14 @@ npm run dev
 
 If Chrome is already running with remote debugging on that port, the app reuses it, never moves its window, and does **not** close it.
 
+## Releasing
+
+The app checks GitHub's latest release once at launch and shows a banner with a download link when it is newer than the running version.
+
+1. Bump `__version__` in `src/mtg_price_checker/__init__.py` (the only version source; `pyproject.toml` reads it).
+2. Build with `.\build-exe.bat`.
+3. Create a GitHub release tagged `vX.Y.Z` matching `__version__` exactly, and attach `dist\MTG-Price-Checker.exe`. Drafts and prereleases are ignored by the check.
+
 ## Notes
 
 - Server binds to `127.0.0.1` only.
