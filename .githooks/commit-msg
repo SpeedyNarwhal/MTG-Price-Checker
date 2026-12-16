@@ -18,7 +18,10 @@ from pathlib import Path
 
 path = Path(sys.argv[1])
 strip = re.compile(
-    r"^(Co-authored-by:\s*Cursor\b|Made-with:\s*Cursor\b|Made with Cursor\b)",
+    r"^(Co-authored-by:.*cursoragent@cursor\.com.*|"
+    r"Co-authored-by:\s*Cursor\b|"
+    r"Made-with:\s*Cursor\b|"
+    r"Made with Cursor\b)",
     re.IGNORECASE,
 )
 original = path.read_text(encoding="utf-8")
