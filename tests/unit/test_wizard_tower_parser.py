@@ -87,7 +87,7 @@ def test_parse_exact_match_emits_nm_and_sp_quotes() -> None:
     assert nm_quote.price_cad == Decimal("5")
     assert nm_quote.in_stock is True
     assert nm_quote.quantity_available == 3
-    assert nm_quote.product_url == "https://store.wizardtower.com/products/sol-ring-0284-ltc"
+    assert nm_quote.product_url == "https://wizardtower.com/products/sol-ring-0284-ltc"
     assert nm_quote.set_name == "Universes Beyond: Lord of the Rings - Commander"
     assert nm_quote.collector_number == "0284"
     assert nm_quote.finish == Finish.NONFOIL
@@ -203,7 +203,7 @@ def test_preload_cards_batches_multiple_card_names() -> None:
 
     assert len(http_client.post_json_calls) == 1
     url, request_payload = http_client.post_json_calls[0]
-    assert url.endswith("/apps/deckbuilder/lookup")
+    assert url == "https://wizardtower.com/apps/deckbuilder/lookup"
     assert request_payload == {
         "game": "magic",
         "names": ["Sol Ring", "Arcane Signet"],

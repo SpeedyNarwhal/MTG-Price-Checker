@@ -329,7 +329,7 @@ The **primary** path uses the Deck Builder lookup JSON endpoint (no HTML scrapin
 ### Endpoint
 
 ```text
-POST https://store.wizardtower.com/apps/deckbuilder/lookup
+POST https://wizardtower.com/apps/deckbuilder/lookup
 ```
 
 ### Payload Shape

@@ -12,7 +12,7 @@ from mtg_price_checker.domain.store_quote import StoreQuote
 from mtg_price_checker.infra.http_client import HttpClient
 from mtg_price_checker.stores.base import BatchStoreAdapter, StoreAdapter
 
-_WIZARD_TOWER_BASE_URL = "https://store.wizardtower.com"
+_WIZARD_TOWER_BASE_URL = "https://wizardtower.com"
 _LOOKUP_URL = f"{_WIZARD_TOWER_BASE_URL}/apps/deckbuilder/lookup"
 _MAX_NAMES_PER_REQUEST = 100
 _GAME = "magic"
